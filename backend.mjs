@@ -91,6 +91,15 @@ export async function api(request,env){try{const url=new URL(request.url),path=u
   const hash=await passwordHash(password,user?.salt||'nonexistent-account-timing-salt');if(!user?.password_hash||!equal(hash,user.password_hash))fail('The email or password is incorrect.',401);return login(db,user);
  }
  const user=await userSession(request,db);if(path==='/api/me'&&request.method==='GET')return json({user:user?publicUser(user):null});if(!user)fail('Please sign in to sync your plan.',401);if(['/api/plan','/api/logout','/api/delete-account'].includes(path)&&request.headers.get('X-StudyFlow-Account')!==user.id)fail('Your account changed in another tab. Please reload before continuing.',401);
+ if(path==='/api/mcp-token'&&request.method==='POST') {
+  if(request.headers.get('X-StudyFlow-Account')!==user.id) fail('Reload your account before managing access.',401);
+  await ensureMcpTable(env.DB);
+  const options=await body(request);
+  if(options.revoke){await env.DB.prepare('DELETE FROM mcp_tokens WHERE user_id=?').bind(user.id).run();return json({ok:true});}
+  const token=random();
+  await env.DB.prepare('INSERT INTO mcp_tokens(user_id,token_hash,expires,can_write) VALUES(?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET token_hash=excluded.token_hash,expires=excluded.expires,can_write=excluded.can_write').bind(user.id,await digest(token),Date.now()+2592000000,options.write===true?1:0).run();
+  return json({token,expiresAt:Date.now()+2592000000});
+ }
  if(path==='/api/delete-account'&&request.method==='POST'){const data=await body(request);if(data.email!==user.email||data.confirmation!=='DELETE')fail('Confirm your email and type DELETE to delete your account.');await db.prepare('DELETE FROM users WHERE id=?').bind(user.id).run();return json({ok:true},200,{'Set-Cookie':cookie('',0)});}
  if(path==='/api/logout'&&request.method==='POST'){await db.prepare('DELETE FROM sessions WHERE token_hash=?').bind(user.token_hash).run();return json({ok:true},200,{'Set-Cookie':cookie('',0)});}
  if(path==='/api/plan'&&request.method==='GET'){const row=await db.prepare('SELECT data,revision,updated_at FROM plans WHERE user_id=?').bind(user.id).first();return json({data:row?JSON.parse(row.data):null,revision:row?.revision||0,updatedAt:row?.updated_at||null});}
@@ -332,4 +341,8 @@ async function scanSchedule(request, env, user) {
     if(error.status===422) throw error;
     fail('The schedule could not be scanned. Try a clearer scan or paste the entries manually.',422);
   }
+}
+
+async function ensureMcpTable(db) {
+  await db.prepare('CREATE TABLE IF NOT EXISTS mcp_tokens (user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, token_hash TEXT UNIQUE NOT NULL, expires INTEGER NOT NULL, can_write INTEGER NOT NULL DEFAULT 0)').run();
 }

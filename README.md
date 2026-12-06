@@ -56,3 +56,10 @@ The schema is idempotent. GitHub updates do not automatically deploy. Account fu
 `npm test` covers planner behavior, per-account browser caching, guest separation, grade averages, cross-device synchronization, conflict persistence across reloads, API user isolation, password hashing, recovery, session revocation, Google JWT checks, request validation, account deletion, and CSRF protection.
 
 `node live-check.mjs` is an explicit production smoke test. It creates a uniquely named synthetic account, verifies persistence after login in a fresh session, checks conflicts and logout, then deletes its account and cloud data in a `finally` block. It does not touch real accounts.
+
+## MCP connection
+The Worker serves a stateless Streamable HTTP MCP endpoint at /mcp, supporting protocol versions 2025-03-26, 2025-06-18 and 2025-11-25.
+Sign in and open My account → Connect an AI assistant. Create a 30-day token, optionally enabling assignment writes. Configure a client with the /mcp URL and an Authorization: Bearer TOKEN header. Token creation replaces the previous token. Revoke access from the same card.
+Read tools expose the planner, weekly date ranges, and grades. Write tools save/archive assignments and confirm reviewed, structured calendar entries. Calendar preview accepts normalized assignment records, not raw ICS/ZIP files. Preview approval is enforced by the client's confirmation workflow.
+Tokens are stored as SHA-256 hashes, scoped to one user, and checked on every call. Writes use revision compare-and-swap. No OAuth discovery flow is provided, so clients requiring OAuth-only connection setup are unsupported.
+Run node mcp-check.mjs after npm run build to verify transport, token lifecycle, scope enforcement, and conflict handling.
